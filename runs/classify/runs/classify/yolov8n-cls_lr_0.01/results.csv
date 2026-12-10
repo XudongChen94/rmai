@@ -1,0 +1,2 @@
+epoch,time,train/loss,metrics/accuracy_top1,metrics/accuracy_top5,val/loss,lr/pg0,lr/pg1,lr/pg2
+1,204.164,0.1466,0.78331,1,0.63722,0.00331667,0.00331667,0.07015
