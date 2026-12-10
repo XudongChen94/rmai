@@ -1,0 +1,22 @@
+
+# Dataset
+data/
+
+# Kaggle API credentials
+kaggle.json
+access_token
+.kaggle/
+
+# Python
+__pycache__/
+*.pyc
+
+# Virtual environment
+venv/
+.venv/
+
+# MacOS
+.DS_Store
+
+# PyCharm
+.idea/
