@@ -1,87 +1,62 @@
-from ultralytics import YOLO
 from pathlib import Path
-import csv
+from ultralytics import YOLO
+
+from train_models import train_model
+from settings import (
+    YOLO_MODELS,
+    DEFAULT_BATCH,
+    DEFAULT_EPOCHS,
+    IMAGE_SIZE,
+    LEARNING_RATES,
+    EPOCHS_LIST,
+    BATCH_SIZES,
+    DATASET,
+    SEED,
+    VAL_RESULTS_FILE,
+    VAL_FIELDNAMES,
+    BEST_SETTINGS_FILE,
+    save_result,
+    save_json
+)
 
 
-YOLO_MODELS = [
-    "yolov8n-cls.pt",
-    "yolo11n-cls.pt",
-    "yolo26n-cls.pt"
-]
 
-LEARNING_RATES = [0.01, 0.001, 0.0001]
-IMAGE_SIZES = [224, 320]
-BATCH_SIZES = [8, 16, 32]
-
-DATASET = "data/yolo_dataset"
-PROJECT = "runs/classify"
-
-EPOCHS = 100
-SEED = 42
+# Stores validation results of configurations that were already trained
+_cache = {}
 
 
-def train_model(yolo_model, lr, imgsz, batch, experiment):
 
-    model_name = Path(yolo_model).stem
-
-    run_name = f"{model_name}_{experiment}"
-
-    model = YOLO(yolo_model)
-
-    model.train(
-        data=DATASET,
-        epochs=EPOCHS,
-        imgsz=imgsz,
-        batch=batch,
-        lr0=lr,
-        optimizer="AdamW",
-        weight_decay=0.0005,
-        dropout=0.0,
-        patience=0,
-        seed=SEED,
-        deterministic=True,
-        project=PROJECT,
-        name=run_name,
-        exist_ok=True
-    )
-
-    return Path(PROJECT) / run_name / "weights" / "best.pt"
-
-
-def validate_model(model_path, imgsz):
+def validate_model(model_path):
 
     model = YOLO(str(model_path))
 
     metrics = model.val(
         data=DATASET,
         split="val",
-        imgsz=imgsz
+        imgsz=IMAGE_SIZE
     )
 
     return metrics.top1
 
 
-def save_results(results):
 
-    output = Path(PROJECT) / "experiment_results.csv"
-    output.parent.mkdir(parents=True, exist_ok=True)
+def train_and_validate(yolo_model, experiment, lr, batch, epochs):
 
-    with open(output, "w", newline="") as file:
+    # Skip training if this exact configuration was already trained
+    key = (yolo_model, lr, batch, epochs)
 
-        writer = csv.DictWriter(
-            file,
-            fieldnames=[
-                "model",
-                "experiment",
-                "learning_rate",
-                "image_size",
-                "batch_size",
-                "accuracy"
-            ]
+    if key not in _cache:
+        model_path = train_model(
+            yolo_model=yolo_model,
+            experiment=experiment,
+            lr=lr,
+            batch=batch,
+            epochs=epochs
         )
+        _cache[key] = validate_model(model_path)
 
-        writer.writeheader()
-        writer.writerows(results)
+    return _cache[key]
+
 
 
 def experiment_learning_rate():
@@ -97,38 +72,39 @@ def experiment_learning_rate():
         # Train the models with different learning rates
         for lr in LEARNING_RATES:
 
-            model_path = train_model(
+            accuracy = train_and_validate(
                 yolo_model=yolo_model,
+                experiment=f"lr_{lr}",
                 lr=lr,
-                imgsz=224,
-                batch=16,
-                experiment=f"lr_{lr}"
+                batch=DEFAULT_BATCH,
+                epochs=DEFAULT_EPOCHS
             )
 
-            # Validate the model to measure the results
-            accuracy = validate_model(model_path, 224)
-
-            results.append({
+            row = {
                 "model": model_name,
                 "experiment": "learning_rate",
+                "seed": SEED,
                 "learning_rate": lr,
-                "image_size": 224,
-                "batch_size": 16,
+                "epochs": DEFAULT_EPOCHS,
+                "batch_size": DEFAULT_BATCH,
                 "accuracy": accuracy
-            })
+            }
+            results.append(row)
+            save_result(row, VAL_RESULTS_FILE, VAL_FIELDNAMES)
 
             if accuracy > best_accuracy:
                 best_accuracy = accuracy
                 best_settings[model_name] = {
                     "lr": lr,
-                    "imgsz": 224,
-                    "batch": 16
+                    "epochs": DEFAULT_EPOCHS,
+                    "batch": DEFAULT_BATCH
                 }
 
     return results, best_settings
 
 
-def experiment_image_size(best_settings):
+
+def experiment_epochs(best_settings):
 
     results = []
 
@@ -139,34 +115,35 @@ def experiment_image_size(best_settings):
 
         best_accuracy = -1
 
-        # Train the models with different image sizes
-        for imgsz in IMAGE_SIZES:
+        # Train the models with different numbers of epochs
+        for epochs in EPOCHS_LIST:
 
-            model_path = train_model(
+            accuracy = train_and_validate(
                 yolo_model=yolo_model,
+                experiment=f"epochs_{epochs}",
                 lr=lr,
-                imgsz=imgsz,
-                batch=16,
-                experiment=f"imgsz_{imgsz}"
+                batch=DEFAULT_BATCH,
+                epochs=epochs
             )
 
-            # Validate the model to measure the results
-            accuracy = validate_model(model_path, imgsz)
-
-            results.append({
+            row = {
                 "model": model_name,
-                "experiment": "image_size",
+                "experiment": "epochs",
+                "seed": SEED,
                 "learning_rate": lr,
-                "image_size": imgsz,
-                "batch_size": 16,
+                "epochs": epochs,
+                "batch_size": DEFAULT_BATCH,
                 "accuracy": accuracy
-            })
+            }
+            results.append(row)
+            save_result(row, VAL_RESULTS_FILE, VAL_FIELDNAMES)
 
             if accuracy > best_accuracy:
                 best_accuracy = accuracy
-                best_settings[model_name]["imgsz"] = imgsz
+                best_settings[model_name]["epochs"] = epochs
 
     return results, best_settings
+
 
 
 def experiment_batch_size(best_settings):
@@ -178,59 +155,66 @@ def experiment_batch_size(best_settings):
         model_name = Path(yolo_model).stem
 
         lr = best_settings[model_name]["lr"]
-        imgsz = best_settings[model_name]["imgsz"]
+        epochs = best_settings[model_name]["epochs"]
+
+        best_accuracy = -1
 
         # Train the models with different batch sizes
         for batch in BATCH_SIZES:
 
-            model_path = train_model(
+            accuracy = train_and_validate(
                 yolo_model=yolo_model,
+                experiment=f"batch_{batch}",
                 lr=lr,
-                imgsz=imgsz,
                 batch=batch,
-                experiment=f"batch_{batch}"
+                epochs=epochs
             )
-            
-            # Validate the model to measure the results
-            accuracy = validate_model(model_path, imgsz)
 
-            results.append({
+            row = {
                 "model": model_name,
                 "experiment": "batch_size",
+                "seed": SEED,
                 "learning_rate": lr,
-                "image_size": imgsz,
+                "epochs": epochs,
                 "batch_size": batch,
                 "accuracy": accuracy
-            })
+            }
+            results.append(row)
+            save_result(row, VAL_RESULTS_FILE, VAL_FIELDNAMES)
 
-    return results
+            if accuracy > best_accuracy:
+                best_accuracy = accuracy
+                best_settings[model_name]["batch"] = batch
+
+    return results, best_settings
+
 
 
 def main():
 
-    all_results = []
+    # Start with an empty validation results file
+    if VAL_RESULTS_FILE.exists():
+        VAL_RESULTS_FILE.unlink()
 
-    print("\n--- EXPERIMENT 1: LEARNING RATE ---")
+    print("\n--- VALIDATION 1: LEARNING RATE ---")
 
-    results_lr, best_settings = experiment_learning_rate()
-    all_results.extend(results_lr)
+    _, best_settings = experiment_learning_rate()
+    save_json(best_settings, BEST_SETTINGS_FILE)
 
-    print("\n--- EXPERIMENT 2: IMAGE SIZE ---")
+    print("\n--- VALIDATION 2: EPOCHS ---")
 
-    results_imgsz, best_settings = experiment_image_size(
-        best_settings
-    )
-    all_results.extend(results_imgsz)
+    _, best_settings = experiment_epochs(best_settings)
+    save_json(best_settings, BEST_SETTINGS_FILE)
 
-    print("\n--- EXPERIMENT 3: BATCH SIZE ---")
+    print("\n--- VALIDATION 3: BATCH SIZE ---")
 
-    results_batch = experiment_batch_size(best_settings)
-    all_results.extend(results_batch)
+    _, best_settings = experiment_batch_size(best_settings)
+    save_json(best_settings, BEST_SETTINGS_FILE)
 
-    save_results(all_results)
+    print("\n--- VALIDATION COMPLETED ---")
+    print(f"Results saved to {VAL_RESULTS_FILE}")
+    print(f"Best settings saved to {BEST_SETTINGS_FILE}")
 
-    print("\n--- EXPERIMENTS COMPLETED ---")
-    print("Results saved to experiment_results.csv")
 
 
 if __name__ == "__main__":
