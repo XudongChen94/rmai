@@ -9,16 +9,13 @@ from settings import (
     IMAGE_SIZE,
     DATASET,
     PROJECT,
-    SEED,
-    FINAL_MODELS_FILE,
-    save_json
+    SEED
 )
-
 
 
 def train_model(
     yolo_model,
-    experiment,
+    run_label,
     lr=DEFAULT_LR,
     batch=DEFAULT_BATCH,
     epochs=DEFAULT_EPOCHS,
@@ -26,8 +23,7 @@ def train_model(
 ):
 
     model_name = Path(yolo_model).stem
-
-    run_name = f"{model_name}_{experiment}"
+    run_name = f"{model_name}_{run_label}"
 
     model = YOLO(yolo_model)
 
@@ -37,7 +33,7 @@ def train_model(
         imgsz=IMAGE_SIZE,
         batch=batch,
         lr0=lr,
-        optimizer="AdamW",
+        optimizer="MuSGD",
         weight_decay=0.0005,
         dropout=0.0,
         patience=0,
@@ -51,7 +47,6 @@ def train_model(
     return PROJECT / run_name / "weights" / "best.pt"
 
 
-
 def train_models():
 
     trained_models = []
@@ -63,7 +58,7 @@ def train_models():
         # Train with the default settings
         model_path = train_model(
             yolo_model=yolo_model,
-            experiment="default"
+            run_label="train"
         )
 
         trained_models.append({
@@ -75,11 +70,7 @@ def train_models():
             "path": str(model_path)
         })
 
-        # Save after every run, so finished models are not lost
-        save_json(trained_models, FINAL_MODELS_FILE)
-
     return trained_models
-
 
 
 def main():
@@ -89,8 +80,6 @@ def main():
     train_models()
 
     print("\n--- TRAINING COMPLETED ---")
-    print(f"Model paths saved to {FINAL_MODELS_FILE}")
-
 
 
 if __name__ == "__main__":

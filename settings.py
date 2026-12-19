@@ -3,7 +3,6 @@ import csv
 import json
 
 
-
 YOLO_MODELS = [
     "yolov8n-cls.pt",
     "yolo11n-cls.pt",
@@ -18,36 +17,35 @@ DEFAULT_EPOCHS = 50
 IMAGE_SIZE = 224
 
 
-# Values tested in the validation experiments
+# Values tested in the validation runs
 LEARNING_RATES = [0.01, 0.001, 0.0001]
 EPOCHS_LIST = [25, 50, 100]
 BATCH_SIZES = [8, 16, 32]
 
 
 DATASET = "data/yolo_dataset"
-PROJECT = Path("runs/classify")
+PROJECT = Path("runs/")
 
 
-SEED = 42                       # Used for validation experiments
-SEEDS = [42, 43, 44, 45, 46]    # Used for final training and testing
+SEED = 42
 
 
 # Output files
 VAL_RESULTS_FILE = PROJECT / "validation_results.csv"
 TEST_RESULTS_FILE = PROJECT / "test_results.csv"
-BEST_SETTINGS_FILE = PROJECT / "best_settings.json"
 FINAL_MODELS_FILE = PROJECT / "final_models.json"
 
 
 VAL_FIELDNAMES = [
     "model",
-    "experiment",
+    "run_label",
     "seed",
     "learning_rate",
     "epochs",
     "batch_size",
     "accuracy"
 ]
+
 
 TEST_FIELDNAMES = [
     "model",
@@ -60,7 +58,6 @@ TEST_FIELDNAMES = [
     "recall",
     "f1"
 ]
-
 
 
 def save_result(row, output, fieldnames):
@@ -79,14 +76,12 @@ def save_result(row, output, fieldnames):
         writer.writerow(row)
 
 
-
 def save_json(data, output):
 
     output.parent.mkdir(parents=True, exist_ok=True)
 
     with open(output, "w") as file:
         json.dump(data, file, indent=2)
-
 
 
 def load_json(path):

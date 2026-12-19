@@ -20,3 +20,6 @@ venv/
 
 # PyCharm
 .idea/
+
+# Runs
+runs/*

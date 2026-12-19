@@ -14,16 +14,14 @@ from settings import (
     SEED,
     VAL_RESULTS_FILE,
     VAL_FIELDNAMES,
-    BEST_SETTINGS_FILE,
+    FINAL_MODELS_FILE,
     save_result,
     save_json
 )
 
 
-
 # Stores validation results of configurations that were already trained
 _cache = {}
-
 
 
 def validate_model(model_path):
@@ -36,27 +34,33 @@ def validate_model(model_path):
         imgsz=IMAGE_SIZE
     )
 
-    return metrics.top1
+    return float(metrics.top1)
 
 
+def train_and_validate(yolo_model, lr, batch, epochs):
 
-def train_and_validate(yolo_model, experiment, lr, batch, epochs):
-
-    # Skip training if this exact configuration was already trained
     key = (yolo_model, lr, batch, epochs)
 
     if key not in _cache:
+
+        unique_label = f"lr_{lr}_epochs_{epochs}_batch_{batch}"
+
         model_path = train_model(
             yolo_model=yolo_model,
-            experiment=experiment,
+            run_label=unique_label,
             lr=lr,
             batch=batch,
             epochs=epochs
         )
-        _cache[key] = validate_model(model_path)
+
+        accuracy = validate_model(model_path)
+
+        _cache[key] = {
+            "accuracy": accuracy,
+            "path": str(model_path)
+        }
 
     return _cache[key]
-
 
 
 def experiment_learning_rate():
@@ -72,36 +76,41 @@ def experiment_learning_rate():
         # Train the models with different learning rates
         for lr in LEARNING_RATES:
 
-            accuracy = train_and_validate(
+            result = train_and_validate(
                 yolo_model=yolo_model,
-                experiment=f"lr_{lr}",
                 lr=lr,
                 batch=DEFAULT_BATCH,
                 epochs=DEFAULT_EPOCHS
             )
 
+            accuracy = result["accuracy"]
+
             row = {
                 "model": model_name,
-                "experiment": "learning_rate",
+                "run_label": f"experiment_lr_{lr}",
                 "seed": SEED,
                 "learning_rate": lr,
                 "epochs": DEFAULT_EPOCHS,
                 "batch_size": DEFAULT_BATCH,
                 "accuracy": accuracy
             }
+
             results.append(row)
             save_result(row, VAL_RESULTS_FILE, VAL_FIELDNAMES)
 
             if accuracy > best_accuracy:
+
                 best_accuracy = accuracy
+
                 best_settings[model_name] = {
                     "lr": lr,
                     "epochs": DEFAULT_EPOCHS,
-                    "batch": DEFAULT_BATCH
+                    "batch": DEFAULT_BATCH,
+                    "accuracy": accuracy,
+                    "path": result["path"]
                 }
 
     return results, best_settings
-
 
 
 def experiment_epochs(best_settings):
@@ -118,32 +127,40 @@ def experiment_epochs(best_settings):
         # Train the models with different numbers of epochs
         for epochs in EPOCHS_LIST:
 
-            accuracy = train_and_validate(
+            result = train_and_validate(
                 yolo_model=yolo_model,
-                experiment=f"epochs_{epochs}",
                 lr=lr,
                 batch=DEFAULT_BATCH,
                 epochs=epochs
             )
 
+            accuracy = result["accuracy"]
+
             row = {
                 "model": model_name,
-                "experiment": "epochs",
+                "run_label": f"experiment_epochs_{epochs}",
                 "seed": SEED,
                 "learning_rate": lr,
                 "epochs": epochs,
                 "batch_size": DEFAULT_BATCH,
                 "accuracy": accuracy
             }
+
             results.append(row)
             save_result(row, VAL_RESULTS_FILE, VAL_FIELDNAMES)
 
             if accuracy > best_accuracy:
+
                 best_accuracy = accuracy
-                best_settings[model_name]["epochs"] = epochs
+
+                best_settings[model_name].update({
+                    "epochs": epochs,
+                    "batch": DEFAULT_BATCH,
+                    "accuracy": accuracy,
+                    "path": result["path"]
+                })
 
     return results, best_settings
-
 
 
 def experiment_batch_size(best_settings):
@@ -162,32 +179,39 @@ def experiment_batch_size(best_settings):
         # Train the models with different batch sizes
         for batch in BATCH_SIZES:
 
-            accuracy = train_and_validate(
+            result = train_and_validate(
                 yolo_model=yolo_model,
-                experiment=f"batch_{batch}",
                 lr=lr,
                 batch=batch,
                 epochs=epochs
             )
 
+            accuracy = result["accuracy"]
+
             row = {
                 "model": model_name,
-                "experiment": "batch_size",
+                "run_label": f"experiment_batch_{batch}",
                 "seed": SEED,
                 "learning_rate": lr,
                 "epochs": epochs,
                 "batch_size": batch,
                 "accuracy": accuracy
             }
+
             results.append(row)
             save_result(row, VAL_RESULTS_FILE, VAL_FIELDNAMES)
 
             if accuracy > best_accuracy:
+
                 best_accuracy = accuracy
-                best_settings[model_name]["batch"] = batch
+
+                best_settings[model_name].update({
+                    "batch": batch,
+                    "accuracy": accuracy,
+                    "path": result["path"]
+                })
 
     return results, best_settings
-
 
 
 def main():
@@ -199,22 +223,21 @@ def main():
     print("\n--- VALIDATION 1: LEARNING RATE ---")
 
     _, best_settings = experiment_learning_rate()
-    save_json(best_settings, BEST_SETTINGS_FILE)
+    save_json(best_settings, FINAL_MODELS_FILE)
 
     print("\n--- VALIDATION 2: EPOCHS ---")
 
     _, best_settings = experiment_epochs(best_settings)
-    save_json(best_settings, BEST_SETTINGS_FILE)
+    save_json(best_settings, FINAL_MODELS_FILE)
 
     print("\n--- VALIDATION 3: BATCH SIZE ---")
 
     _, best_settings = experiment_batch_size(best_settings)
-    save_json(best_settings, BEST_SETTINGS_FILE)
+    save_json(best_settings, FINAL_MODELS_FILE)
 
     print("\n--- VALIDATION COMPLETED ---")
     print(f"Results saved to {VAL_RESULTS_FILE}")
-    print(f"Best settings saved to {BEST_SETTINGS_FILE}")
-
+    print(f"Final models saved to {FINAL_MODELS_FILE}")
 
 
 if __name__ == "__main__":
